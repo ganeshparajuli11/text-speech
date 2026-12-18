@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Story Voice Studio</title>
+<style>
+  :root { color-scheme: dark; --bg: #0d0f1a; --panel: #161a2b; --panel2: #1d2238; --line: #2c3352; --text: #eef0f8; --muted: #a3a9c4; --accent: #e8597a; --accent2: #7c6cff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial; background: var(--bg); color: var(--text); }
+  header { padding: 18px 20px 6px; max-width: 1200px; margin: 0 auto; }
+  header h1 { margin: 0; font-size: 22px; }
+  header p { margin: 4px 0 0; color: var(--muted); }
+  main { max-width: 1200px; margin: 0 auto; padding: 12px 20px 40px; display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px; }
+  @media (max-width: 920px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  .card h2 { margin: 0 0 10px; font-size: 16px; }
+  textarea { width: 100%; min-height: 420px; resize: vertical; background: #0a0c16; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 12px; font: 15px/1.55 ui-sans-serif, system-ui; }
+  select, input[type=number], input[type=password], input[type=text] { width: 100%; background: #0a0c16; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px; font: inherit; }
+  button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 9px; padding: 8px 12px; cursor: pointer; }
+  button:hover { border-color: var(--accent2); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.small { padding: 4px 8px; font-size: 13px; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .tags { margin: 10px 0; }
+  .tags span { color: var(--muted); font-size: 13px; margin-right: 2px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .speaker { background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 10px; }
+  .speaker .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .speaker .name { font-weight: 700; letter-spacing: .5px; }
+  .badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #2a2f4a; color: var(--muted); }
+  .sliders { display: grid; grid-template-columns: 70px 1fr 56px; gap: 4px 8px; align-items: center; margin-top: 8px; font-size: 13px; }
+  .sliders input[type=range] { width: 100%; accent-color: var(--accent); }
+  .sliders output { text-align: right; color: var(--muted); }
+  .bar { height: 10px; background: #0a0c16; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; margin: 10px 0 6px; }
+  .bar > div { height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .2s; }
+  audio { width: 100%; margin-top: 10px; }
+  #status { white-space: pre-wrap; font-size: 13px; color: var(--muted); min-height: 1.4em; }
+  details { margin-top: 10px; }
+  details summary { cursor: pointer; color: var(--muted); }
+  code { background: #0a0c16; padding: 1px 5px; border-radius: 5px; }
+  .help li { margin: 4px 0; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  label.l { display: block; font-size: 13px; color: var(--muted); margin: 8px 0 4px; }
+  #lockBox { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Story Voice Studio</h1>
+  <p>Natural narration with a male and a female host. Mark who speaks and how they feel, then generate one MP3 and captions.</p>
+</header>
+
+<main>
+  <section class="card">
+    <div class="row" style="justify-content: space-between;">
+      <h2>Script</h2>
+      <div class="row">
+        <input type="file" id="fileIn" accept=".txt,text/plain" hidden /><button class="small" onclick="fileIn.click()">Open .txt</button>
+        <button class="small" id="sampleBtn">Load example</button>
+      </div>
+    </div>
+    <div class="row tags">
+      <span>Who:</span>
+      <button class="small ins" data-ins="NARRATOR: ">Narrator</button>
+      <button class="small ins" data-ins="HIM: ">Him</button>
+      <button class="small ins" data-ins="HER: ">Her</button>
+      <span style="margin-left:8px">Mood:</span>
+      <span id="moodBtns" class="row"></span>
+      <span style="margin-left:8px">Pause:</span>
+      <button class="small ins" data-ins="[pause] ">[pause]</button>
+      <button class="small ins" data-ins="[pause 2] ">[pause 2]</button>
+    </div>
+    <textarea id="script" spellcheck="true" placeholder="Paste your story here…"></textarea>
+    <div class="row" style="justify-content: space-between; margin-top: 6px;">
+      <span class="muted" id="counter">0 characters</span>
+      <span class="muted">Tip: select a few lines and press <b>Generate</b> to test just that part.</span>
+    </div>
+    <details class="help">
+      <summary>How to mark up a script</summary>
+      <ul>
+        <li>A plain story with no marks is read by the <b>Narrator</b>. Blank lines become natural paragraph pauses.</li>
+        <li><code>HIM:</code> / <code>HER:</code> / <code>NARRATOR:</code> at the start of a line switches the speaker until the next label.</li>
+        <li><code>[sad]</code> <code>[romantic]</code> <code>[whisper]</code> <code>[excited]</code> … changes the mood for the rest of that paragraph.</li>
+        <li><code>[pause]</code> adds a 0.8s silence, <code>[pause 2.5]</code> any length you like.</li>
+        <li>Lines starting with <code>#</code> are notes and are not read.</li>
+        <li>Moods only nudge speed, pitch and loudness. The free Edge voices don't accept real acting styles, so pick a voice that already fits the character.</li>
+      </ul>
+    </details>
+  </section>
+
+  <section>
+    <div class="card" style="margin-bottom: 16px;">
+      <h2>Cast</h2>
+      <div id="cast"></div>
+      <div class="grid2">
+        <div><label class="l" for="paraPause">Paragraph pause (s)</label><input type="number" id="paraPause" step="0.1" min="0" max="5" /></div>
+        <div><label class="l" for="spkPause">Speaker change pause (s)</label><input type="number" id="spkPause" step="0.05" min="0" max="5" /></div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <label class="muted"><input type="checkbox" id="allVoices" /> Show all English voices</label>
+        <button class="small" id="resetCast">Reset cast</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Generate</h2>
+      <div id="lockBox">
+        <label class="l" for="accessKey">Access key</label>
+        <input type="password" id="accessKey" placeholder="The ACCESS_KEY set in Vercel" />
+      </div>
+      <div class="row" style="margin-top: 6px;">
+        <button class="primary" id="genBtn">Generate audio</button>
+        <button id="stopBtn" disabled>Stop</button>
+      </div>
+      <div class="bar"><div id="fill"></div></div>
+      <div id="status">Ready.</div>
+      <audio id="player" controls></audio>
+      <div class="row" style="margin-top:10px">
+        <a id="dlMp3" download="voiceover.mp3"><button class="small" disabled id="dlMp3Btn">Download MP3</button></a>
+        <a id="dlSrt" download="voiceover.srt"><button class="small" disabled id="dlSrtBtn">Download captions (.srt)</button></a>
+        <label class="l" style="margin:0 0 0 6px">File name <input type="text" id="fname" value="voiceover" style="width:160px; display:inline-block" /></label>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const LS = { script: "svs.script", cast: "svs.cast", settings: "svs.settings", key: "svs.key" };
+const SPEAKERS = ["NARRATOR", "HIM", "HER"];
+const SPEAKER_LABEL = { NARRATOR: "Narrator", HIM: "Him (male host)", HER: "Her (female host)" };
+const CONCURRENCY = 4;
+const SILENT_FRAME = (() => {
+  const hex = "fff364c40000000348000000004c414d45332e313030";
+  const f = new Uint8Array(144);
+  for (let i = 0; i < hex.length; i += 2) f[i / 2] = parseInt(hex.substr(i, 2), 16);
+  return f;
+})();
+
+let CONFIG = null, storyVoices = [], allVoices = [], cast = {}, settings = {};
+let abort = null, lastMp3Url = null, lastSrtUrl = null;
+
+const EXAMPLE = `# Example: narrator plus a male and a female host
+NARRATOR: The rain had turned the city into a mirror. Neon signs bled into the wet pavement.
+[pause 1]
+Emma stood under a café awning, thirty-seven dollars in her pocket, and a heart that refused to give up.
+
+HIM: [soft] Are you waiting for someone?
+
+HER: [tense] I was. [pause] I don't think he's coming.
+
+HIM: [romantic] Then maybe… you could wait with me instead.
+
+NARRATOR: [whisper] She didn't know it yet, but that question would change everything.`;
+
+function api(path, opts = {}) {
+  const headers = Object.assign({ "Content-Type": "application/json" }, opts.headers || {});
+  const key = $("accessKey").value.trim();
+  if (key) headers["x-access-key"] = key;
+  return fetch(path, Object.assign({}, opts, { headers }));
+}
+
+function setStatus(t) { $("status").textContent = t; }
+function setProgress(p) { $("fill").style.width = Math.max(0, Math.min(100, p)) + "%"; }
+
+function save() {
+  localStorage.setItem(LS.cast, JSON.stringify(cast));
+  localStorage.setItem(LS.settings, JSON.stringify(settings));
+}
+
+function voiceOptions(selected) {
+  const list = $("allVoices").checked && allVoices.length ? allVoices : storyVoices;
+  const groups = { Male: [], Female: [], Other: [] };
+  for (const v of list) (groups[v.Gender] || groups.Other).push(v);
+  if (!list.some(v => v.ShortName === selected)) groups.Other.push({ ShortName: selected, Gender: "" });
+  let html = "";
+  for (const [g, vs] of Object.entries(groups)) {
+    if (!vs.length) continue;
+    html += `<optgroup label="${g}">` + vs.map(v => {
+      const name = v.ShortName.replace(/Neural$/, "").replace(/^([a-z]{2}-[A-Z]{2})-/, "$1 · ");
+      const note = v.Note ? ` (${v.Note})` : "";
+      return `<option value="${v.ShortName}" ${v.ShortName === selected ? "selected" : ""}>${name}${note}</option>`;
+    }).join("") + "</optgroup>";
+  }
+  return html;
+}
+
+function renderCast() {
+  const box = $("cast");
+  box.innerHTML = "";
+  for (const s of SPEAKERS) {
+    const c = cast[s];
+    const el = document.createElement("div");
+    el.className = "speaker";
+    el.innerHTML = `
+      <div class="head"><span class="name">${SPEAKER_LABEL[s]}</span><span class="badge">${s}:</span></div>
+      <select data-k="voice">${voiceOptions(c.voice)}</select>
+      <div class="sliders">
+        <span>Speed</span><input type="range" data-k="rate" min="-40" max="40" step="1" value="${c.rate}"><output>${fmt(c.rate, "%")}</output>
+        <span>Pitch</span><input type="range" data-k="pitch" min="-30" max="30" step="1" value="${c.pitch}"><output>${fmt(c.pitch, "Hz")}</output>
+        <span>Volume</span><input type="range" data-k="volume" min="-50" max="50" step="1" value="${c.volume}"><output>${fmt(c.volume, "%")}</output>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <select data-k="previewMood" style="width:auto">${Object.keys(CONFIG.moods).map(m => `<option>${m}</option>`).join("")}</select>
+        <button class="small" data-act="preview">▶ Preview</button>
+      </div>`;
+    el.querySelectorAll("[data-k]").forEach(inp => {
+      inp.addEventListener("input", () => {
+        const k = inp.dataset.k;
+        if (k === "previewMood") return;
+        cast[s][k] = k === "voice" ? inp.value : Number(inp.value);
+        if (inp.type === "range") inp.nextElementSibling.textContent = fmt(Number(inp.value), k === "pitch" ? "Hz" : "%");
+        save();
+      });
+    });
+    el.querySelector("[data-act=preview]").addEventListener("click", async (ev) => {
+      const mood = el.querySelector("[data-k=previewMood]").value;
+      const btn = ev.currentTarget;
+      btn.disabled = true;
+      try { await previewSpeaker(s, mood); } finally { btn.disabled = false; }
+    });
+    box.appendChild(el);
+  }
+}
+
+function fmt(v, unit) { v = Math.round(v); return (v >= 0 ? "+" : "") + v + unit; }
+
+function toneFor(c, mood) {
+  const m = CONFIG.moods[mood] || { rate: 0, pitch: 0, volume: 0 };
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  return {
+    rate: fmt(clamp(c.rate + m.rate, -50, 100), "%"),
+    pitch: fmt(clamp(c.pitch + m.pitch, -50, 50), "Hz"),
+    volume: fmt(clamp(c.volume + m.volume, -90, 50), "%"),
+  };
+}
+
+async function previewSpeaker(s, mood) {
+  const lines = {
+    NARRATOR: "The rain had turned the city into a mirror. And somewhere in that reflection, two strangers were about to meet.",
+    HIM: "I know this sounds crazy. But I couldn't stop thinking about you.",
+    HER: "You don't get to say that. Not after everything you did.",
+  };
+  setStatus(`Previewing ${SPEAKER_LABEL[s]} (${mood})…`);
+  const res = await api("/api/preview", { method: "POST", body: JSON.stringify(Object.assign({ text: lines[s], voice: cast[s].voice }, toneFor(cast[s], mood))) });
+  if (!res.ok) return handleError(res);
+  const blob = await res.blob();
+  $("player").src = URL.createObjectURL(blob);
+  $("player").play();
+  setStatus(`Playing ${SPEAKER_LABEL[s]} (${mood}).`);
+}
+
+async function handleError(res) {
+  let msg = `Error ${res.status}`;
+  try { const j = await res.json(); msg = j.detail ? (typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail)) : msg; } catch {}
+  if (res.status === 401) { $("lockBox").style.display = "block"; msg = "This app is locked. Enter the access key, then try again."; }
+  setStatus(msg);
+}
+
+function b64ToBytes(b64) {
+  const bin = atob(b64); const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function silence(seconds) {
+  const n = Math.max(1, Math.round(seconds / 0.024));
+  const out = new Uint8Array(n * 144);
+  for (let i = 0; i < n; i++) out.set(SILENT_FRAME, i * 144);
+  return out;
+}
+
+function srtTime(ms) {
+  ms = Math.max(0, Math.round(ms));
+  const p = (n, w = 2) => String(n).padStart(w, "0");
+  return `${p(Math.floor(ms / 3600000))}:${p(Math.floor(ms / 60000) % 60)}:${p(Math.floor(ms / 1000) % 60)},${p(ms % 1000, 3)}`;
+}
+
+async function ttsWithRetry(job, signal) {
+  let wait = 1200;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const res = await api("/api/tts", { method: "POST", signal, body: JSON.stringify({ text: job.text, voice: job.voice, rate: job.rate, pitch: job.pitch, volume: job.volume }) });
+      if (res.status === 401) { await handleError(res); throw new Error("locked"); }
+      if (!res.ok) throw new Error((await res.text()).slice(0, 300));
+      return await res.json();
+    } catch (e) {
+      if (signal.aborted || e.message === "locked" || attempt >= 4) throw e;
+      await new Promise(r => setTimeout(r, wait)); wait *= 2;
+    }
+  }
+}
+
+async function generate() {
+  const ta = $("script");
+  const selected = ta.value.substring(ta.selectionStart, ta.selectionEnd);
+  const text = selected.trim().length > 3 ? selected : ta.value;
+  if (!text.trim()) return setStatus("Paste a script first.");
+
+  $("genBtn").disabled = true; $("stopBtn").disabled = false;
+  $("dlMp3Btn").disabled = true; $("dlSrtBtn").disabled = true;
+  setProgress(0);
+  abort = new AbortController();
+  const t0 = performance.now();
+
+  try {
+    setStatus("Reading the script…");
+    const res = await api("/api/plan", { method: "POST", body: JSON.stringify({ script: text, cast, settings }) });
+    if (!res.ok) return handleError(res);
+    const plan = await res.json();
+    const jobs = plan.jobs;
+    const speechIdx = jobs.map((j, i) => j.kind === "speech" ? i : -1).filter(i => i >= 0);
+    if (!speechIdx.length) return setStatus("Nothing to read in that text.");
+
+    const results = new Array(jobs.length);
+    let done = 0, next = 0;
+    const worker = async () => {
+      while (next < speechIdx.length) {
+        const i = speechIdx[next++];
+        results[i] = await ttsWithRetry(jobs[i], abort.signal);
+        done++;
+        setProgress(done / speechIdx.length * 100);
+        setStatus(`Generating… ${done} of ${speechIdx.length} parts${selected.trim().length > 3 ? " (selection only)" : ""}`);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, speechIdx.length) }, worker));
+
+    const pieces = []; const cues = []; let t = 0;
+    jobs.forEach((j, i) => {
+      if (j.kind === "pause") { const s = silence(j.seconds); pieces.push(s); t += s.length / 6000 * 1000; return; }
+      const r = results[i]; const bytes = b64ToBytes(r.audio);
+      for (const m of r.marks) cues.push({ start: t + m.start, end: t + m.end, text: m.text });
+      pieces.push(bytes); t += bytes.length / 6000 * 1000;
+    });
+    const blob = new Blob(pieces, { type: "audio/mpeg" });
+    const srt = cues.map((c, i) => `${i + 1}\n${srtTime(c.start)} --> ${srtTime(c.end)}\n${c.text}\n`).join("\n");
+
+    if (lastMp3Url) URL.revokeObjectURL(lastMp3Url);
+    if (lastSrtUrl) URL.revokeObjectURL(lastSrtUrl);
+    lastMp3Url = URL.createObjectURL(blob);
+    lastSrtUrl = URL.createObjectURL(new Blob([srt], { type: "text/plain" }));
+    const base = ($("fname").value.trim() || "voiceover").replace(/[^\w.-]+/g, "_");
+    $("dlMp3").href = lastMp3Url; $("dlMp3").download = base + ".mp3";
+    $("dlSrt").href = lastSrtUrl; $("dlSrt").download = base + ".srt";
+    $("dlMp3Btn").disabled = false; $("dlSrtBtn").disabled = false;
+    $("player").src = lastMp3Url;
+    const mins = Math.floor(t / 60000), secs = Math.round(t / 1000) % 60;
+    setStatus(`Done: ${mins}m ${secs}s of audio from ${speechIdx.length} parts in ${Math.round((performance.now() - t0) / 1000)}s.`);
+  } catch (e) {
+    setStatus(abort.signal.aborted ? "Stopped." : (e.message === "locked" ? $("status").textContent : "Failed: " + e.message));
+  } finally {
+    $("genBtn").disabled = false; $("stopBtn").disabled = true;
+  }
+}
+
+function insertAtCursor(snippet) {
+  const ta = $("script");
+  const s = ta.selectionStart, e = ta.selectionEnd;
+  ta.value = ta.value.slice(0, s) + snippet + ta.value.slice(e);
+  ta.selectionStart = ta.selectionEnd = s + snippet.length;
+  ta.focus(); onScriptChange();
+}
+
+function onScriptChange() {
+  const n = $("script").value.length;
+  $("counter").textContent = `${n.toLocaleString()} characters · about ${Math.max(1, Math.round(n / 900))} min of audio`;
+  localStorage.setItem(LS.script, $("script").value);
+}
+
+async function init() {
+  $("accessKey").value = localStorage.getItem(LS.key) || "";
+  $("accessKey").addEventListener("input", () => localStorage.setItem(LS.key, $("accessKey").value));
+
+  const [cfgRes, health] = await Promise.all([fetch("/api/config"), fetch("/api/health").then(r => r.json()).catch(() => ({}))]);
+  if (health.locked) $("lockBox").style.display = "block";
+  CONFIG = await cfgRes.json();
+  storyVoices = CONFIG.storyVoices;
+  cast = Object.assign(JSON.parse(JSON.stringify(CONFIG.cast)), JSON.parse(localStorage.getItem(LS.cast) || "{}"));
+  settings = Object.assign({}, CONFIG.settings, JSON.parse(localStorage.getItem(LS.settings) || "{}"));
+  $("paraPause").value = settings.paragraph_pause; $("spkPause").value = settings.speaker_pause;
+  $("paraPause").addEventListener("input", () => { settings.paragraph_pause = Number($("paraPause").value) || 0; save(); });
+  $("spkPause").addEventListener("input", () => { settings.speaker_pause = Number($("spkPause").value) || 0; save(); });
+
+  $("moodBtns").innerHTML = Object.keys(CONFIG.moods).filter(m => m !== "normal").map(m => `<button class="small ins" data-ins="[${m}] ">${m}</button>`).join("");
+  document.querySelectorAll(".ins").forEach(b => b.addEventListener("click", () => insertAtCursor(b.dataset.ins)));
+
+  $("script").value = localStorage.getItem(LS.script) || EXAMPLE;
+  $("script").addEventListener("input", onScriptChange);
+  onScriptChange();
+  $("sampleBtn").onclick = () => { $("script").value = EXAMPLE; onScriptChange(); };
+  $("fileIn").onchange = async () => {
+    const f = $("fileIn").files[0]; if (!f) return;
+    $("script").value = await f.text(); $("fname").value = f.name.replace(/\.[^.]+$/, ""); onScriptChange();
+  };
+  $("resetCast").onclick = () => { cast = JSON.parse(JSON.stringify(CONFIG.cast)); settings = Object.assign({}, CONFIG.settings); $("paraPause").value = settings.paragraph_pause; $("spkPause").value = settings.speaker_pause; save(); renderCast(); };
+  $("allVoices").onchange = async () => {
+    if ($("allVoices").checked && !allVoices.length) {
+      setStatus("Loading all voices…");
+      const r = await api("/api/voices"); if (r.ok) allVoices = (await r.json()).voices; setStatus("Ready.");
+    }
+    renderCast();
+  };
+  $("genBtn").onclick = generate;
+  $("stopBtn").onclick = () => abort && abort.abort();
+  renderCast();
+}
+init().catch(e => setStatus("Could not start: " + e.message));
+</script>
+</body>
+</html>
