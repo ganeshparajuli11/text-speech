@@ -1,0 +1,39 @@
+# Credentials and local project bindings
+.env
+.env.*
+!.env.example
+.envrc
+.vercel/
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.secrets
+secrets/
+credentials*.json
+service-account*.json
+.npmrc
+.pypirc
+.netrc
+
+# Python environments and generated files
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+build/
+dist/
+
+# Local media, logs and editor state
+*.mp3
+*.srt
+*.mp4
+*.log
+.DS_Store
+.idea/
+.vscode/
