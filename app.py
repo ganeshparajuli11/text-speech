@@ -100,8 +100,15 @@ def plan(body: PlanIn) -> dict[str, Any]:
     }
 
 
+def _free_voice_only(voice: str) -> None:
+    # Gemini is billed to the owner, so only the secret Claude connector may use it.
+    if eng.is_gemini(voice):
+        raise HTTPException(status_code=403, detail="Gemini voices are only available through the Claude connector.")
+
+
 @app.post("/api/tts")
 async def tts(body: ToneIn) -> dict[str, Any]:
+    _free_voice_only(body.voice)
     try:
         audio, marks = await eng.synthesize(body.text, body.voice, body.rate, body.pitch, body.volume)
     except Exception as e:
@@ -115,6 +122,7 @@ async def tts(body: ToneIn) -> dict[str, Any]:
 
 @app.post("/api/preview")
 async def preview(body: ToneIn) -> Response:
+    _free_voice_only(body.voice)
     try:
         audio, _ = await eng.synthesize(body.text[:500], body.voice, body.rate, body.pitch, body.volume)
     except Exception as e:

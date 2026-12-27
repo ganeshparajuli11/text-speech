@@ -140,6 +140,10 @@ async def create_episode(title: str, script: str, cast: dict | None = None,
     for k, v in (cast or {}).items():
         merged_cast.setdefault(k.upper(), dict(eng.DEFAULT_CAST["NARRATOR"])).update(v)
     jobs = eng.jobs_as_dicts(eng.parse_script(script, merged_cast, settings))
+    for voice in {j["voice"] for j in jobs if j["kind"] == "speech" and eng.is_gemini(j["voice"])}:
+        eng.gemini_name(voice)
+        if not os.environ.get("GEMINI_API_KEY", "").strip():
+            raise ValueError("Gemini voices need GEMINI_API_KEY in the Vercel project settings.")
     if not any(j["kind"] == "speech" for j in jobs):
         raise ValueError("The script has nothing to read.")
     ep = {
@@ -159,7 +163,10 @@ async def create_episode(title: str, script: str, cast: dict | None = None,
 async def _synth_retry(job: dict[str, Any]) -> tuple[bytes, list]:
     for attempt in range(4):
         try:
-            return await eng.synthesize(job["text"], job["voice"], job["rate"], job["pitch"], job["volume"])
+            return await eng.synthesize(job["text"], job["voice"], job["rate"], job["pitch"], job["volume"],
+                                        job.get("style", ""))
+        except eng.VoiceError:
+            raise
         except Exception:
             if attempt == 3:
                 raise
@@ -176,19 +183,29 @@ async def generate_audio(ep_id: str, budget: float = 50, workers: int = 8) -> di
     start = a["next"]
     t0 = time.time()
     results: dict[int, tuple[bytes, list]] = {}
+    # Gemini is slower and rate limited, so take smaller bites.
+    size = workers * 2
+    if any(j["kind"] == "speech" and eng.is_gemini(j["voice"]) for j in jobs):
+        size, budget = 6, min(budget, 25)
+    failed: Exception | None = None
     i = start
-    while i < len(jobs) and time.time() - t0 < budget:
+    while i < len(jobs) and not failed and time.time() - t0 < budget:
         batch = []
         j = i
-        while j < len(jobs) and len(batch) < workers * 2:
+        while j < len(jobs) and len(batch) < size:
             if jobs[j]["kind"] == "speech":
                 batch.append(j)
             j += 1
-        outs = await asyncio.gather(*(_synth_retry(jobs[k]) for k in batch))
+        outs = await asyncio.gather(*(_synth_retry(jobs[k]) for k in batch), return_exceptions=True)
         for k, o in zip(batch, outs):
+            if isinstance(o, BaseException):
+                failed, j = o, k  # keep the finished parts before this one
+                break
             results[k] = o
         i = j
     end = i
+    if failed and not results:
+        raise failed
     if end > start:
         audio = bytearray()
         cues = []
@@ -219,6 +236,8 @@ async def generate_audio(ep_id: str, budget: float = 50, workers: int = 8) -> di
         await delete([p["url"] for p in a["pieces"]])
         a["pieces"] = []
     await save(ep)
+    if failed:
+        return {**summary(ep), "note": f"Stopped early, finished parts are saved: {failed}"}
     return summary(ep)
 
 
@@ -393,13 +412,7 @@ async def make_thumbnail(ep_id: str, text: str, image_url: str | None = None,
     return summary(ep)
 
 
-def ffmpeg_exe() -> str:
-    try:
-        import imageio_ffmpeg
-
-        return imageio_ffmpeg.get_ffmpeg_exe()
-    except Exception:
-        return "ffmpeg"
+ffmpeg_exe = eng.ffmpeg_exe
 
 
 MAX_UPLOAD_MB = 95

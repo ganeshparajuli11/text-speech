@@ -10,12 +10,16 @@ long narration sound paced and natural instead of one flat read.
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import os
 import re
+import subprocess
 from dataclasses import dataclass, field, asdict
 from typing import Any
 
 import edge_tts
+import httpx
 
 STORY_VOICES: list[dict[str, str]] = [
     {"ShortName": "en-US-AndrewMultilingualNeural", "Gender": "Male", "Note": "Warm, natural, best all-round male"},
@@ -64,6 +68,46 @@ DEFAULT_SETTINGS = {
 
 MAX_CHARS = 1400
 
+# Gemini voices are written "gemini:Sulafat". They need GEMINI_API_KEY (paid per use)
+# and act from a written style instead of rate / pitch / volume.
+GEMINI_PREFIX = "gemini:"
+GEMINI_MAX_CHARS = 700
+GEMINI_VOICES: dict[str, str] = {
+    "Zephyr": "Bright", "Puck": "Upbeat", "Charon": "Informative", "Kore": "Firm",
+    "Fenrir": "Excitable", "Leda": "Youthful", "Orus": "Firm", "Aoede": "Breezy",
+    "Callirrhoe": "Easy-going", "Autonoe": "Bright", "Enceladus": "Breathy", "Iapetus": "Clear",
+    "Umbriel": "Easy-going", "Algieba": "Smooth", "Despina": "Smooth", "Erinome": "Clear",
+    "Algenib": "Gravelly", "Rasalgethi": "Informative", "Laomedeia": "Upbeat", "Achernar": "Soft",
+    "Alnilam": "Firm", "Schedar": "Even", "Gacrux": "Mature", "Pulcherrima": "Forward",
+    "Achird": "Friendly", "Zubenelgenubi": "Casual", "Vindemiatrix": "Gentle", "Sadachbia": "Lively",
+    "Sadaltager": "Knowledgeable", "Sulafat": "Warm",
+}
+MOOD_STYLES: dict[str, str] = {
+    "normal": "", "calm": "calm and unhurried", "soft": "soft and gentle",
+    "romantic": "tender and intimate", "sad": "hurt, holding back tears", "whisper": "whispering",
+    "serious": "serious and direct", "tense": "tense, on edge", "happy": "happy, smiling",
+    "excited": "excited", "angry": "angry but controlled",
+}
+
+
+class VoiceError(RuntimeError):
+    """A voice failure that trying again will not fix."""
+
+
+def is_gemini(voice: str) -> bool:
+    return voice.lower().startswith(GEMINI_PREFIX)
+
+
+def gemini_name(voice: str) -> str:
+    name = voice[len(GEMINI_PREFIX):].strip().capitalize()
+    if name not in GEMINI_VOICES:
+        raise VoiceError(f"Unknown Gemini voice '{name}'. Choose one of: {', '.join(GEMINI_VOICES)}.")
+    return name
+
+
+def style_for(cast_entry: dict[str, Any], mood: str) -> str:
+    return ". ".join(p for p in (str(cast_entry.get("style") or "").strip(" ."), MOOD_STYLES.get(mood, "")) if p)
+
 SPEAKER_RE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9 _'.-]{0,30}?)\s*:\s*(.*)$")
 TAG_RE = re.compile(r"\[(\s*pause(?:\s+[\d.]+)?\s*|[a-zA-Z]+)\]", re.IGNORECASE)
 
@@ -79,6 +123,7 @@ class Job:
     rate: str = "+0%"
     pitch: str = "+0Hz"
     volume: str = "+0%"
+    style: str = ""
     paragraph: int = 0
     extra: dict[str, Any] = field(default_factory=dict)
 
@@ -209,17 +254,37 @@ def parse_script(
                 add_pause(cfg["speaker_pause"])
             entry = cast.get(speaker, cast["NARRATOR"])
             rate, pitch, volume = tone_for(entry, mood)
-            for chunk in chunk_text(text):
+            voice = entry.get("voice") or DEFAULT_CAST["NARRATOR"]["voice"]
+            gem = is_gemini(voice)
+            for chunk in chunk_text(text, GEMINI_MAX_CHARS if gem else MAX_CHARS):
                 jobs.append(
                     Job(kind="speech", speaker=speaker, mood=mood, text=chunk,
-                        voice=entry.get("voice") or DEFAULT_CAST["NARRATOR"]["voice"],
+                        voice=voice, style=style_for(entry, mood) if gem else "",
                         rate=rate, pitch=pitch, volume=volume, paragraph=paragraph)
                 )
             last_spoken_speaker = speaker
 
     while jobs and jobs[-1].kind == "pause":
         jobs.pop()
-    return jobs
+    return _merge_gemini(jobs)
+
+
+def _merge_gemini(jobs: list[Job]) -> list[Job]:
+    """Join neighbouring Gemini lines so the acting flows and fewer paid requests are made."""
+    out: list[Job] = []
+    for j in jobs:
+        if j.kind == "speech" and is_gemini(j.voice) and out:
+            gap = out[-1] if out[-1].kind == "pause" else None
+            prev = out[-2] if gap and len(out) > 1 else out[-1]
+            if (prev.kind == "speech" and (not gap or gap.seconds < 1)
+                    and (prev.voice, prev.speaker, prev.style) == (j.voice, j.speaker, j.style)
+                    and len(prev.text) + len(j.text) + 15 <= GEMINI_MAX_CHARS):
+                if gap:
+                    out.pop()
+                prev.text += (" <short pause> " if gap else " ") + j.text
+                continue
+        out.append(j)
+    return out
 
 
 def jobs_as_dicts(jobs: list[Job]) -> list[dict[str, Any]]:
@@ -241,8 +306,67 @@ def silence(seconds: float) -> bytes:
     return SILENT_FRAME * max(1, int(round(seconds / FRAME_SECONDS)))
 
 
+def ffmpeg_exe() -> str:
+    try:
+        import imageio_ffmpeg
+
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return "ffmpeg"
+
+
+def wav_to_mp3(wav: bytes) -> bytes:
+    """Same MP3 format as the Edge voices (24 kHz mono, 48 kbps), so pieces can be joined byte for byte."""
+    cmd = [ffmpeg_exe(), "-loglevel", "error", "-i", "pipe:0", "-map_metadata", "-1", "-ar", "24000", "-ac", "1",
+           "-c:a", "libmp3lame", "-b:a", "48k", "-reservoir", "0", "-write_xing", "0", "-id3v2_version", "0",
+           "-f", "mp3", "pipe:1"]
+    return subprocess.run(cmd, input=wav, capture_output=True, check=True, timeout=60).stdout
+
+
+def estimate_marks(text: str, seconds: float) -> list[dict[str, Any]]:
+    """Gemini sends no timings, so share the time between sentences by length."""
+    parts = _sentences(re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", text)).strip())
+    total = sum(len(p) for p in parts) or 1
+    marks, at = [], 0
+    for p in parts:
+        end = at + len(p)
+        marks.append({"start": round(at / total * seconds * 1000), "end": round(end / total * seconds * 1000), "text": p})
+        at = end
+    return marks
+
+
+async def _gemini_speech(text: str, voice: str, style: str) -> tuple[bytes, list[dict[str, Any]]]:
+    name = gemini_name(voice)
+    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not key:
+        raise VoiceError("Gemini voices need GEMINI_API_KEY in the Vercel project settings.")
+    model = os.environ.get("GEMINI_TTS_MODEL", "").strip() or "gemini-3.8-flash-tts"
+    part: dict[str, Any] = {"text": text}
+    if style:
+        part["speech_metadata"] = {"style": style}
+    body = {
+        "contents": [{"role": "user", "parts": [part]}],
+        "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {"voiceConfig": {"voice": name}}},
+    }
+    async with httpx.AsyncClient(timeout=90) as c:
+        r = await c.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                         headers={"x-goog-api-key": key}, json=body)
+    if r.status_code != 200:
+        kind = VoiceError if r.status_code in (400, 401, 403, 404) else RuntimeError
+        raise kind(f"Gemini voice error {r.status_code}: {r.text[:300]}")
+    for cand in r.json().get("candidates", []):
+        for p in cand.get("content", {}).get("parts", []):
+            data = p.get("inlineData") or p.get("inline_data")
+            if data and data.get("data"):
+                mp3 = await asyncio.to_thread(wav_to_mp3, base64.b64decode(data["data"]))
+                return mp3, estimate_marks(text, len(mp3) / BYTES_PER_SECOND)
+    raise RuntimeError("Gemini returned no audio for this part (it may have been blocked).")
+
+
 async def synthesize(text: str, voice: str, rate: str = "+0%", pitch: str = "+0Hz",
-                     volume: str = "+0%") -> tuple[bytes, list[dict[str, Any]]]:
+                     volume: str = "+0%", style: str = "") -> tuple[bytes, list[dict[str, Any]]]:
+    if is_gemini(voice):
+        return await _gemini_speech(text, voice, style)
     communicate = edge_tts.Communicate(
         text, voice, rate=rate, pitch=pitch, volume=volume, boundary="SentenceBoundary"
     )

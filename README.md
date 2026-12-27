@@ -68,6 +68,7 @@ In PowerShell, set the corresponding process environment variables before launch
 | `BLOB_READ_WRITE_TOKEN`, `BLOB_STORE_ID` | Vercel Blob configuration for persistent episode state and media. Use a read/write token locally or an appropriately authenticated linked store on Vercel. |
 | `CF_API_TOKEN`, `CF_ACCOUNT_ID`, `CF_IMAGE_MODEL` | Optional Cloudflare image generation. If no account ID is supplied, the app attempts account discovery. |
 | `GEMINI_API_KEY`, `GEMINI_IMAGE_MODEL` | Optional Gemini image generation when no Cloudflare token is set. |
+| `GEMINI_API_KEY`, `GEMINI_TTS_MODEL` | Optional paid Gemini voices (`gemini:Sulafat`) in the connector. The web API refuses them so visitors cannot spend your credit. |
 
 Model defaults are in `.env.example`. You can provide image URLs instead of configuring an image generator. Leave `VERCEL` unset locally so FastAPI serves the editor.
 

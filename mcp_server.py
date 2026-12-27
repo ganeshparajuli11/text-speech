@@ -8,6 +8,7 @@ The secret in the URL is the password; a wrong secret gets a plain 404.
 from __future__ import annotations
 
 import json
+import os
 from typing import Any
 
 import episodes as epi
@@ -38,6 +39,10 @@ TIPS FOR NATURAL AUDIO
 - Open with a hook, then "Let me take you back..." style flashback works well for this channel.
 - About 850 characters (150 words) = 1 minute. 45 minutes is about 6,500 words.
 - Put each spoken line of HIM/HER on its own line, with a mood tag where the feeling changes.
+- GEMINI VOICES (more human, paid per use): in create_episode set cast voices such as "gemini:Sulafat" and add a
+  "style" sentence per speaker, e.g. "Quiet, hurt, natural British accent, confiding in a close friend".
+  Mood tags become acting directions; rate/pitch/volume are ignored. <sigh>, <gasp> and <laugh> work, use rarely.
+  Caption timing is estimated. Always set NARRATOR, HIM and HER so free and paid voices are not mixed.
 - End with a question for comments and an invitation to the next story."""
 
 
@@ -54,7 +59,7 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "list_voices",
-        "description": "The recommended story voices (male and female) and the default cast. Any Edge neural voice name works.",
+        "description": "The recommended story voices (male and female) and the default cast. Any Edge neural voice name works. Also lists the paid Gemini voices and whether they are set up.",
         "inputSchema": _schema({}),
         "annotations": {"title": "Voices", "readOnlyHint": True},
     },
@@ -64,7 +69,7 @@ TOOLS: list[dict[str, Any]] = [
         "inputSchema": _schema({
             "title": {"type": "string", "description": "Episode title"},
             "script": {"type": "string", "description": "The whole story in script markup"},
-            "cast": {"type": "object", "description": 'Optional, e.g. {"HER": {"voice": "en-US-EmmaMultilingualNeural", "rate": -5, "pitch": 0, "volume": 0}}. rate/volume in %, pitch in Hz.'},
+            "cast": {"type": "object", "description": 'Optional, e.g. {"HER": {"voice": "en-US-EmmaMultilingualNeural", "rate": -5, "pitch": 0, "volume": 0}}. rate/volume in %, pitch in Hz. Gemini: {"HER": {"voice": "gemini:Sulafat", "style": "quiet, hurt, British accent"}}.'},
             "settings": {"type": "object", "description": 'Optional pauses in seconds: {"paragraph_pause": 0.7, "speaker_pause": 0.35, "default_pause": 0.8}'},
         }, ["title", "script"]),
         "annotations": {"title": "Create episode"},
@@ -132,7 +137,9 @@ async def _call(name: str, a: dict[str, Any]) -> Any:
     if name == "script_guide":
         return SCRIPT_GUIDE
     if name == "list_voices":
-        return {"story_voices": eng.STORY_VOICES, "default_cast": eng.DEFAULT_CAST, "moods": list(eng.MOODS)}
+        return {"story_voices": eng.STORY_VOICES, "default_cast": eng.DEFAULT_CAST, "moods": list(eng.MOODS),
+                "gemini_voices": {eng.GEMINI_PREFIX + k: v for k, v in eng.GEMINI_VOICES.items()},
+                "gemini_ready": bool(os.environ.get("GEMINI_API_KEY", "").strip())}
     _need_storage()
     if name == "create_episode":
         return await epi.create_episode(a["title"], a["script"], a.get("cast"), a.get("settings"))
